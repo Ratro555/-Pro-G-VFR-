@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Видео Мастер Pro (Live Preview)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .tab-active { border-bottom: 2px solid #3b82f6; color: #3b82f6; }
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #e5e7eb;
+            border-radius: 2px;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 md:p-8">
+
+    <!-- SVG Filter Definition (Invisible but active) -->
+    <svg style="position: absolute; height: 0; width: 0; overflow: hidden;">
+        <defs>
+            <filter id="sharpenFilter">
+                <!-- Convolve Matrix for Sharpening -->
+                <feConvolveMatrix 
+                    id="sharpenMatrix" 
+                    order="3,3" 
+                    preserveAlpha="true" 
+                    kernelMatrix="0 0 0 0 1 0 0 0 0"/>
+            </filter>
+        </defs>
+    </svg>
+
+    <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-lg overflow-hidden">
+        <div class="bg-gray-900 p-6 text-white">
+            <h1 class="text-2xl font-bold flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                </svg>
+                Видео Мастер Pro
+            </h1>
+            <p class="text-gray-400 text-sm mt-1">Live Preview • Sharpen Check • VFR</p>
+        </div>
+
+        <!-- Tabs -->
+        <div class="flex border-b border-gray-200">
+            <button onclick="window.switchTab('extract')" id="tab-extract" class="flex-1 py-4 text-center font-medium text-gray-500 hover:text-gray-700 tab-active transition">
+                1. Видео в Картинки (ZIP)
+            </button>
+            <button onclick="window.switchTab('create')" id="tab-create" class="flex-1 py-4 text-center font-medium text-gray-500 hover:text-gray-700 transition">
+                2. Картинки в Видео (MP4)
+            </button>
+        </div>
+
+        <!-- Content Area -->
+        <div class="p-6 md:p-8 min-h-[400px]">
+            
+            <!-- SECTION 1: EXTRACT -->
+            <div id="section-extract" class="space-y-6">
+                <div class="text-center border-2 border-dashed border-gray-300 rounded-lg p-8 hover:bg-gray-50 transition relative bg-gray-50">
+                    <input type="file" id="videoInput" accept="video/*" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                    <div class="space-y-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 mx-auto text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        <p class="text-gray-700 font-medium">Загрузите видео файл</p>
+                        <p class="text-xs text-gray-500">MP4, MOV, WEBM</p>
+                    </div>
+                </div>
+
+                <div id="videoPreviewContainer" class="hidden space-y-4">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">FPS (Целевой)</label>
+                            <input type="number" id="extractFps" value="30" class="w-full p-2 border rounded bg-white">
+                        </div>
+                        <div>
+                             <label class="block text-xs text-gray-500 mb-1">Формат</label>
+                             <select id="extractFormat" class="w-full p-2 border rounded bg-white">
+                                 <option value="png">PNG (Без потерь)</option>
+                                 <option value="jpeg">JPG</option>
+                             </select>
+                        </div>
+                    </div>
+                    
+                    <button id="extractBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-4 rounded shadow transition">
+                        Начать разбивку на кадры
+                    </button>
+
+                    <div id="extractProgress" class="hidden space-y-2">
+                        <div class="w-full bg-gray-200 rounded-full h-2">
+                            <div id="extractProgressBar" class="bg-blue-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                        <p id="extractStatus" class="text-xs text-center text-gray-500">Подготовка...</p>
+                    </div>
+                </div>
+                
+                <video id="hiddenVideo" class="hidden" muted playsinline></video>
+                <canvas id="hiddenCanvas" class="hidden"></canvas>
+            </div>
+
+            <!-- SECTION 2: CREATE -->
+            <div id="section-create" class="hidden space-y-6">
+                <div class="text-center border-2 border-dashed border-gray-300 rounded-lg p-8 hover:bg-gray-50 transition relative bg-gray-50">
+                    <input type="file" id="zipInput" accept=".zip, image/jpeg, image/png" multiple class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                    <div class="space-y-2">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-10 w-10 mx-auto text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                        <p class="text-gray-700 font-medium">Загрузите ZIP или выделите картинки</p>
+                        <p class="text-xs text-gray-500">Автоматический предпросмотр первого кадра</p>
+                    </div>
+                </div>
+
+                <div id="zipPreviewContainer" class="hidden space-y-4">
+                     <div class="bg-blue-50 border border-blue-100 p-4 rounded-lg">
+                        <div class="flex justify-between items-center mb-4">
+                            <span class="text-xs font-bold text-gray-500 uppercase">Источник</span>
+                            <span id="zipFileName" class="text-xs font-mono text-gray-700 truncate max-w-[200px]"></span>
+                        </div>
+
+                        <!-- Codec Selection -->
+                        <div class="space-y-2 mb-4">
+                            <p class="text-xs font-bold text-gray-500 uppercase">Кодек:</p>
+                            <div class="flex gap-2">
+                                <label class="flex-1 cursor-pointer">
+                                    <input type="radio" name="codecMode" value="h264" class="peer hidden">
+                                    <div class="p-2 bg-white border rounded text-center text-sm peer-checked:border-blue-500 peer-checked:bg-blue-50 peer-checked:text-blue-700 transition">
+                                        <div class="font-bold">H.264</div>
+                                        <div class="text-[10px] text-gray-400">Совместимость</div>
+                                    </div>
+                                </label>
+                                <label class="flex-1 cursor-pointer">
+                                    <input type="radio" name="codecMode" value="vp9" checked class="peer hidden">
+                                    <div class="p-2 bg-white border rounded text-center text-sm peer-checked:border-blue-500 peer-checked:bg-blue-50 peer-checked:text-blue-700 transition">
+                                        <div class="font-bold">VP9</div>
+                                        <div class="text-[10px] text-gray-400">HQ 8-bit</div>
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+
+                        <!-- Filters Grid -->
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 mb-4">
+                            <!-- Denoise Slider -->
+                            <div class="space-y-1">
+                                <div class="flex justify-between items-end">
+                                    <p class="text-xs font-bold text-gray-500 uppercase">Сглаживание (Denoise)</p>
+                                    <span id="denoiseValue" class="text-xs font-mono text-blue-600 font-bold">0.0</span>
+                                </div>
+                                <input type="range" id="denoiseSlider" min="0" max="3" step="0.1" value="0" class="w-full">
+                            </div>
+
+                            <!-- Sharpen Slider -->
+                            <div class="space-y-1">
+                                <div class="flex justify-between items-end">
+                                    <p class="text-xs font-bold text-gray-500 uppercase">Контурная резкость</p>
+                                    <span id="sharpenValue" class="text-xs font-mono text-red-600 font-bold">0.0</span>
+                                </div>
+                                <input type="range" id="sharpenSlider" min="0" max="2" step="0.1" value="0" class="w-full">
+                            </div>
+                        </div>
+
+                        <div id="vfrInfo" class="mt-2 p-2 bg-green-50 border border-green-200 rounded text-xs text-green-800 hidden text-center">
+                            ✅ VFR тайминги найдены
+                        </div>
+                    </div>
+
+                    <button id="createBtn" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-4 rounded shadow transition flex items-center justify-center gap-2">
+                        <span>Собрать Видео (Рендер)</span>
+                    </button>
+
+                    <div id="createProgress" class="hidden space-y-2">
+                         <div class="w-full bg-gray-200 rounded-full h-2">
+                            <div id="createProgressBar" class="bg-green-600 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+                        <p id="createStatus" class="text-xs text-center text-gray-500">Инициализация энкодера...</p>
+                    </div>
+                    
+                    <div class="border rounded-lg overflow-hidden bg-black flex justify-center relative shadow-inner group">
+                        <span class="absolute top-2 left-2 text-[10px] uppercase tracking-wider text-white bg-black/50 px-2 rounded backdrop-blur-sm z-10">Live Preview</span>
+                        <!-- Canvas for Preview -->
+                        <canvas id="assemblyCanvas" class="max-w-full h-auto" style="max-height: 350px;"></canvas>
+                        
+                        <!-- Toggle Original Button (For Comparison) -->
+                        <button id="compareBtn" class="absolute bottom-2 right-2 bg-white/10 hover:bg-white/30 text-white text-xs px-3 py-1 rounded backdrop-blur-md border border-white/20 transition hidden">
+                            Зажать для "До"
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- MAIN SCRIPT (MODULE) -->
+    <script type="module">
+        import * as Mp4Muxer from "https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.4/+esm";
+
+        // --- GLOBAL UI HANDLERS ---
+        window.switchTab = (tab) => {
+            document.querySelectorAll('[id^="section-"]').forEach(el => el.classList.add('hidden'));
+            document.getElementById(`section-${tab}`).classList.remove('hidden');
+            document.querySelectorAll('[id^="tab-"]').forEach(el => {
+                el.classList.remove('tab-active', 'text-blue-600');
+                el.classList.add('text-gray-500');
+            });
+            document.getElementById(`tab-${tab}`).classList.add('tab-active', 'text-blue-600');
+            document.getElementById(`tab-${tab}`).classList.remove('text-gray-500');
+        };
+
+        // --- PART 1: EXTRACT LOGIC (UPDATED NAMING) ---
+        const videoInput = document.getElementById('videoInput');
+        const extractBtn = document.getElementById('extractBtn');
+        let videoFile = null;
+
+        videoInput.addEventListener('change', (e) => {
+            if (e.target.files[0]) {
+                videoFile = e.target.files[0];
+                document.getElementById('videoPreviewContainer').classList.remove('hidden');
+            }
+        });
+
+        extractBtn.addEventListener('click', async () => {
+            if (!videoFile) return;
+            const progressContainer = document.getElementById('extractProgress');
+            const progressBar = document.getElementById('extractProgressBar');
+            const statusText = document.getElementById('extractStatus');
+            const video = document.getElementById('hiddenVideo');
+            const canvas = document.getElementById('hiddenCanvas');
+            const ctx = canvas.getContext('2d');
+            const fps = parseInt(document.getElementById('extractFps').value) || 30;
+            const format = document.getElementById('extractFormat').value;
+            const mimeType = format === 'png' ? 'image/png' : 'image/jpeg';
+            const ext = format === 'png' ? 'png' : 'jpg';
+
+            extractBtn.disabled = true;
+            extractBtn.classList.add('opacity-50');
+            progressContainer.classList.remove('hidden');
+
+            const zip = new JSZip();
+            const videoUrl = URL.createObjectURL(videoFile);
+            video.src = videoUrl;
+
+            await new Promise(r => video.onloadedmetadata = r);
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            const duration = video.duration;
+            const totalFrames = Math.floor(duration * fps);
+            const interval = 1 / fps;
+            let currentTime = 0;
+            let frameCount = 0;
+            const capturedTimestamps = [];
+
+            const processFrame = async () => {
+                if (currentTime >= duration) {
+                    statusText.textContent = "Архивация... (Подождите)";
+                    zip.file("timestamps.json", JSON.stringify(capturedTimestamps));
+                    const content = await zip.generateAsync({type:"blob"}, (metadata) => {
+                         progressBar.style.width = `${metadata.percent.toFixed(0)}%`;
+                         statusText.textContent = `Сжатие ZIP: ${metadata.percent.toFixed(0)}%`;
+                    });
+                    const zipName = videoFile.name.split('.')[0] + "_frames.zip";
+                    saveAs(content, zipName);
+                    statusText.textContent = "Готово! Архив сохранен.";
+                    extractBtn.disabled = false;
+                    extractBtn.classList.remove('opacity-50');
+                    URL.revokeObjectURL(videoUrl);
+                    return;
+                }
+                video.currentTime = currentTime;
+                await new Promise(resolve => {
+                    const onSeek = () => {
+                        video.removeEventListener('seeked', onSeek);
+                        resolve();
+                    };
+                    video.addEventListener('seeked', onSeek);
+                });
+                let actualTimestamp = video.currentTime;
+                capturedTimestamps.push(actualTimestamp);
+                ctx.drawImage(video, 0, 0);
+                const blob = await new Promise(r => canvas.toBlob(r, mimeType, 0.95));
+                
+                // UPDATED NAMING: 1.png, 2.png, etc. (No padding)
+                const fileName = `${frameCount + 1}.${ext}`;
+                
+                zip.file(fileName, blob);
+                frameCount++;
+                currentTime += interval;
+                if(frameCount % 5 === 0) {
+                    progressBar.style.width = `${(currentTime/duration)*100}%`;
+                    statusText.textContent = `Кадр ${frameCount} / ${totalFrames}`;
+                }
+                requestAnimationFrame(processFrame);
+            };
+            processFrame();
+        });
+
+        // --- PART 2: CREATE LOGIC (LIVE PREVIEW & RENDER) ---
+        const zipInput = document.getElementById('zipInput');
+        const createBtn = document.getElementById('createBtn');
+        const vfrInfo = document.getElementById('vfrInfo');
+        
+        // Filter Elements
+        const denoiseSlider = document.getElementById('denoiseSlider');
+        const denoiseValue = document.getElementById('denoiseValue');
+        const sharpenSlider = document.getElementById('sharpenSlider');
+        const sharpenValue = document.getElementById('sharpenValue');
+        const sharpenMatrix = document.getElementById('sharpenMatrix');
+        const canvas = document.getElementById('assemblyCanvas');
+        const ctx = canvas.getContext('2d');
+        const compareBtn = document.getElementById('compareBtn');
+
+        let selectedSource = null;
+        let previewImageBitmap = null; // Store first frame for preview
+        let previewTargetWidth = 0;
+        let previewTargetHeight = 0;
+
+        // --- PREVIEW UPDATE FUNCTION ---
+        const updatePreview = (showOriginal = false) => {
+            if (!previewImageBitmap) return;
+
+            // 1. Calculate Filters
+            const denoiseLevel = parseFloat(denoiseSlider.value);
+            const sharpenLevel = parseFloat(sharpenSlider.value);
+
+            // Update SVG Matrix for Sharpen
+            if (sharpenLevel > 0) {
+                // Kernel: 0 -k 0, -k 1+4k -k, 0 -k 0
+                const k = sharpenLevel;
+                const center = 1 + 4 * k;
+                const neg = -k;
+                const kernel = `0 ${neg} 0 ${neg} ${center} ${neg} 0 ${neg} 0`;
+                sharpenMatrix.setAttribute('kernelMatrix', kernel);
+            }
+
+            // 2. Set Canvas Filter String
+            if (showOriginal) {
+                ctx.filter = 'none';
+            } else {
+                let filterString = '';
+                if (denoiseLevel > 0) filterString += `blur(${denoiseLevel}px) `;
+                if (sharpenLevel > 0) filterString += `url(#sharpenFilter) `;
+                ctx.filter = filterString.trim() || 'none';
+            }
+
+            // 3. Draw
+            // Ensure canvas size matches target
+            if (canvas.width !== previewTargetWidth) canvas.width = previewTargetWidth;
+            if (canvas.height !== previewTargetHeight) canvas.height = previewTargetHeight;
+
+            ctx.drawImage(previewImageBitmap, 0, 0, previewTargetWidth, previewTargetHeight);
+            
+            // Reset for next ops
+            ctx.filter = 'none'; 
+        };
+
+        // --- LISTENERS ---
+        denoiseSlider.addEventListener('input', (e) => {
+            denoiseValue.textContent = e.target.value;
+            updatePreview();
+        });
+
+        sharpenSlider.addEventListener('input', (e) => {
+            sharpenValue.textContent = e.target.value;
+            updatePreview();
+        });
+
+        compareBtn.addEventListener('mousedown', () => updatePreview(true));
+        compareBtn.addEventListener('mouseup', () => updatePreview(false));
+        compareBtn.addEventListener('touchstart', () => updatePreview(true));
+        compareBtn.addEventListener('touchend', () => updatePreview(false));
+
+        zipInput.addEventListener('change', async (e) => {
+            const files = Array.from(e.target.files);
+            if (files.length === 0) return;
+
+            // Reset UI
+            vfrInfo.classList.add('hidden');
+            compareBtn.classList.add('hidden');
+            
+            // Helper for natural sort (1, 2, 10 instead of 1, 10, 2)
+            const naturalSort = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+            if (files.length === 1 && files[0].name.toLowerCase().endsWith('.zip')) {
+                selectedSource = { type: 'zip', file: files[0] };
+                document.getElementById('zipFileName').textContent = files[0].name;
+            } else {
+                const imageFiles = files
+                    .filter(f => f.name.match(/\.(jpg|jpeg|png)$/i))
+                    .sort((a, b) => naturalSort(a.name, b.name)); // UPDATED SORT
+                
+                if (imageFiles.length === 0) { alert("Нет картинок!"); return; }
+                selectedSource = { type: 'images', files: imageFiles };
+                document.getElementById('zipFileName').textContent = `Картинки: ${imageFiles.length} шт.`;
+            }
+            
+            document.getElementById('zipPreviewContainer').classList.remove('hidden');
+
+            // --- LOAD FIRST FRAME FOR PREVIEW ---
+            try {
+                let firstBlob = null;
+                if (selectedSource.type === 'zip') {
+                    const zip = new JSZip();
+                    const content = await zip.loadAsync(selectedSource.file);
+                    const imageNames = Object.keys(content.files)
+                        .filter(f => f.match(/\.(jpg|jpeg|png)$/i))
+                        .sort(naturalSort); // UPDATED SORT
+                        
+                    if (imageNames.length > 0) {
+                        const buffer = await content.files[imageNames[0]].async("arraybuffer");
+                        firstBlob = new Blob([buffer]);
+                    }
+                } else {
+                    firstBlob = selectedSource.files[0];
+                }
+
+                if (firstBlob) {
+                    previewImageBitmap = await createImageBitmap(firstBlob);
+                    
+                    // Determine dimensions (Auto Resize Logic for View)
+                    previewTargetWidth = previewImageBitmap.width;
+                    previewTargetHeight = previewImageBitmap.height;
+                    
+                    // Same safe limit logic as render
+                    const MAX_PIXELS = 8_500_000; 
+                    const currentPixels = previewTargetWidth * previewTargetHeight;
+                    if (currentPixels > MAX_PIXELS) {
+                        const scaleFactor = Math.sqrt(MAX_PIXELS / currentPixels);
+                        previewTargetWidth = Math.floor(previewTargetWidth * scaleFactor);
+                        previewTargetHeight = Math.floor(previewTargetHeight * scaleFactor);
+                    }
+                    if (previewTargetWidth % 2 !== 0) previewTargetWidth -= 1;
+                    if (previewTargetHeight % 2 !== 0) previewTargetHeight -= 1;
+
+                    canvas.width = previewTargetWidth;
+                    canvas.height = previewTargetHeight;
+                    
+                    updatePreview(); // Initial Draw
+                    compareBtn.classList.remove('hidden');
+                }
+            } catch (e) {
+                console.error("Preview failed", e);
+            }
+        });
+
+        // --- RENDER LOGIC ---
+        createBtn.addEventListener('click', async () => {
+            if (!selectedSource) return;
+            const progressContainer = document.getElementById('createProgress');
+            const progressBar = document.getElementById('createProgressBar');
+            const statusText = document.getElementById('createStatus');
+            const codecRadios = document.getElementsByName('codecMode');
+            
+            const FPS = 30; 
+            const BITRATE = 30_000_000; 
+            const denoiseLevel = parseFloat(denoiseSlider.value);
+            const sharpenLevel = parseFloat(sharpenSlider.value);
+
+            let useVp9 = false;
+            for(const radio of codecRadios) { if(radio.checked && radio.value === 'vp9') useVp9 = true; }
+
+            createBtn.disabled = true;
+            createBtn.classList.add('opacity-50');
+            progressContainer.classList.remove('hidden');
+            statusText.textContent = "Подготовка файлов...";
+
+            try {
+                let frameLoaders = [];
+                let originalTimestamps = null;
+                const naturalSort = (a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+
+                if (selectedSource.type === 'zip') {
+                    const zip = new JSZip();
+                    const content = await zip.loadAsync(selectedSource.file);
+                    if (content.files["timestamps.json"]) {
+                        const jsonStr = await content.files["timestamps.json"].async("string");
+                        originalTimestamps = JSON.parse(jsonStr);
+                        vfrInfo.classList.remove('hidden');
+                    }
+                    const imageNames = Object.keys(content.files)
+                        .filter(f => f.match(/\.(jpg|jpeg|png)$/i) && !f.startsWith('__') && !content.files[f].dir)
+                        .sort(naturalSort); // UPDATED SORT
+
+                    if (imageNames.length === 0) throw new Error("Нет картинок!");
+                    frameLoaders = imageNames.map(name => async () => {
+                        const buffer = await content.files[name].async("arraybuffer");
+                        const ext = name.split('.').pop().toLowerCase();
+                        const type = (ext === 'jpg' || ext === 'jpeg') ? 'image/jpeg' : 'image/png';
+                        return new Blob([buffer], { type: type });
+                    });
+                } else {
+                    frameLoaders = selectedSource.files.map(file => async () => file);
+                }
+
+                // Setup Dimensions
+                const firstBlob = await frameLoaders[0]();
+                const firstBitmap = await createImageBitmap(firstBlob);
+                let targetWidth = firstBitmap.width;
+                let targetHeight = firstBitmap.height;
+                firstBitmap.close();
+
+                // Auto Resize Logic
+                const MAX_PIXELS = 8_500_000;
+                const currentPixels = targetWidth * targetHeight;
+                if (currentPixels > MAX_PIXELS) {
+                    const scaleFactor = Math.sqrt(MAX_PIXELS / currentPixels);
+                    targetWidth = Math.floor(targetWidth * scaleFactor);
+                    targetHeight = Math.floor(targetHeight * scaleFactor);
+                }
+                if (targetWidth % 2 !== 0) targetWidth -= 1;
+                if (targetHeight % 2 !== 0) targetHeight -= 1;
+
+                canvas.width = targetWidth;
+                canvas.height = targetHeight;
+
+                // Encoder Setup
+                let muxer = new Mp4Muxer.Muxer({
+                    target: new Mp4Muxer.ArrayBufferTarget(),
+                    video: { codec: useVp9 ? 'vp9' : 'avc', width: targetWidth, height: targetHeight },
+                    fastStart: 'in-memory',
+                    firstTimestampBehavior: 'offset'
+                });
+
+                const videoEncoder = new VideoEncoder({
+                    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+                    error: (e) => { 
+                        console.error(e); alert("Ошибка: " + e.message); 
+                        createBtn.disabled = false; createBtn.classList.remove('opacity-50'); 
+                    }
+                });
+
+                let selectedCodec = useVp9 ? 'vp09.00.51.08' : 'avc1.4d0033'; // Default Fallbacks
+                
+                // Advanced Codec Selection (Simplified for reliability)
+                if(!useVp9) {
+                     // Check High Profile support
+                     try {
+                        const support = await VideoEncoder.isConfigSupported({ codec: 'avc1.640034', width: targetWidth, height: targetHeight, bitrate: BITRATE, framerate: FPS });
+                        if(support.supported) selectedCodec = 'avc1.640034';
+                     } catch(e) {}
+                }
+
+                videoEncoder.configure({
+                    codec: selectedCodec,
+                    width: targetWidth,
+                    height: targetHeight,
+                    bitrate: BITRATE,
+                    framerate: FPS
+                });
+
+                statusText.textContent = "Рендеринг видео...";
+                
+                // --- RENDER LOOP ---
+                for (let i = 0; i < frameLoaders.length; i++) {
+                    if (videoEncoder.state === 'closed') break;
+                    const blob = await frameLoaders[i]();
+                    const imgBitmap = await createImageBitmap(blob);
+
+                    // Apply Filters & Draw
+                    let filterString = '';
+                    if (denoiseLevel > 0) filterString += `blur(${denoiseLevel}px) `;
+                    if (sharpenLevel > 0) filterString += `url(#sharpenFilter) `;
+                    ctx.filter = filterString.trim() || 'none';
+                    
+                    ctx.drawImage(imgBitmap, 0, 0, targetWidth, targetHeight);
+                    ctx.filter = 'none';
+
+                    // Timestamps
+                    let timestamp;
+                    if (originalTimestamps && originalTimestamps[i] !== undefined) {
+                        timestamp = originalTimestamps[i] * 1_000_000;
+                    } else {
+                        timestamp = (i * 1_000_000) / FPS;
+                    }
+
+                    const frame = new VideoFrame(canvas, { timestamp: timestamp });
+                    videoEncoder.encode(frame, { keyFrame: i % 30 === 0 });
+                    frame.close();
+                    imgBitmap.close();
+
+                    if (i % 5 === 0) {
+                        const pct = Math.round((i / frameLoaders.length) * 100);
+                        progressBar.style.width = `${pct}%`;
+                        statusText.textContent = `Кадр ${i}/${frameLoaders.length}`;
+                        await new Promise(r => setTimeout(r, 0));
+                    }
+                }
+
+                if (videoEncoder.state !== 'closed') {
+                    statusText.textContent = "Финализация...";
+                    await videoEncoder.flush();
+                    muxer.finalize();
+                    const { buffer } = muxer.target;
+                    const blob = new Blob([buffer], { type: 'video/mp4' });
+                    let baseName = selectedSource.type === 'zip' ? selectedSource.file.name.split('.')[0] : "sequence";
+                    const suffix = useVp9 ? "_VFR_VP9.mp4" : "_VFR_H264.mp4";
+                    saveAs(blob, baseName + suffix);
+                    statusText.textContent = "Готово!";
+                }
+                createBtn.disabled = false;
+                createBtn.classList.remove('opacity-50');
+
+            } catch (e) {
+                console.error(e);
+                alert("Ошибка: " + e.message);
+                createBtn.disabled = false;
+                createBtn.classList.remove('opacity-50');
+            }
+        });
+    </script>
+</body>
+</html>
